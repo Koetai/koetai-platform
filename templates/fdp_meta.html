@@ -20,7 +20,7 @@
       {% if ds.is_public %}
         <a href="{{ url_for('fdp.dataset', orcid=ds.orcid_id, slug=ds.slug) }}" target="_blank">FAIR Data Point</a>
       {% else %}
-        FAIR Data Point (once the dataset is set to public)
+        FAIR Data Point (once the dataset's visibility is set to public)
       {% endif %}
       and is serialized as DCAT/FDP-O Turtle.
     </p>

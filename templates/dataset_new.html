@@ -73,9 +73,17 @@
           A federation dataset stores no data of its own; every query runs live across these.
         </div>
       </div>
-      <div class="mb-3 form-check">
-        <input type="checkbox" name="is_public" class="form-check-input" id="isPublic" checked>
-        <label class="form-check-label" for="isPublic">Public dataset (anyone can query and browse examples)</label>
+      <div class="mb-3">
+        <label class="form-label">Visibility</label>
+        {% for v in visibility_choices %}
+        <div class="form-check">
+          <input type="radio" name="visibility" value="{{ v }}" class="form-check-input"
+                 id="vis-{{ v }}" {% if v == 'public' %}checked{% endif %}>
+          <label class="form-check-label" for="vis-{{ v }}">{{ visibility_labels[v] }}</label>
+        </div>
+        {% endfor %}
+        <div class="form-text">Only public datasets appear in the FAIR Data Point and VoID listings.
+          You can change this later on the dataset's page.</div>
       </div>
 
       <!-- FDP metadata (collapsible) -->

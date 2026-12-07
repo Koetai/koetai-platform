@@ -7,7 +7,7 @@ from flask import Blueprint, render_template, request, redirect, url_for, flash,
 from flask_login import login_required, current_user
 import config
 from services.db import get_db
-from services import capacity, triplestore
+from services import capacity, triplestore, access
 
 bp = Blueprint("dashboard", __name__, url_prefix="/dashboard")
 
@@ -38,18 +38,24 @@ def new_dataset():
         label       = request.form["label"].strip()
         slug        = request.form["slug"].strip().lower().replace(" ", "-")
         description = request.form.get("description", "").strip()
-        is_public   = 1 if request.form.get("is_public") else 0
+        # "visibility" from the current form; "is_public" from a form an older
+        # page might still post. Anything else is private, the safe default.
+        choice = request.form.get("visibility") or (
+            access.PUBLIC if request.form.get("is_public") else access.PRIVATE)
+        if choice not in access.choices():
+            choice = access.PRIVATE
+        is_public, members_only = access.columns_for(choice)
         platform    = request.form.get("platform", "")
         if platform not in triplestore.SUPPORTED:
             # Silently falling back to QLever meant a dataset could end up on a
             # store the user had not chosen, and did not have running.
             flash(f"Unknown triplestore {platform!r}.", "error")
-            return render_template("dataset_new.html",
+            return render_template("dataset_new.html", visibility_choices=access.choices(),
                                    backends=triplestore.backend_choices())
 
         if not label or not slug:
             flash("Label and slug are required.", "error")
-            return render_template("dataset_new.html", backends=triplestore.backend_choices())
+            return render_template("dataset_new.html", visibility_choices=access.choices(), backends=triplestore.backend_choices())
 
         # A federation dataset is defined by its sources, not an upload.
         sources = None
@@ -60,7 +66,7 @@ def new_dataset():
             )
             if not sources:
                 flash("A federation dataset needs at least one source.", "error")
-                return render_template("dataset_new.html", backends=triplestore.backend_choices())
+                return render_template("dataset_new.html", visibility_choices=access.choices(), backends=triplestore.backend_choices())
 
         fdp_keywords = request.form.get("fdp_keywords", "").strip()
         fdp_theme    = request.form.get("fdp_theme", "").strip()
@@ -72,19 +78,21 @@ def new_dataset():
         try:
             db.execute(
                 "INSERT INTO datasets (user_id, slug, label, description, graph_base, platform, sources, "
-                "is_public, fdp_keywords, fdp_theme, fdp_license, fdp_version) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                (current_user.id, slug, label, description, graph_base, platform, sources, is_public,
+                "is_public, members_only, fdp_keywords, fdp_theme, fdp_license, fdp_version) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (current_user.id, slug, label, description, graph_base, platform, sources,
+                 is_public, members_only,
                  fdp_keywords, fdp_theme, fdp_license, fdp_version)
             )
             db.commit()
         except Exception as e:
             flash(f"Could not create dataset: {e}", "error")
-            return render_template("dataset_new.html", backends=triplestore.backend_choices())
+            return render_template("dataset_new.html", visibility_choices=access.choices(), backends=triplestore.backend_choices())
 
         flash(f"Dataset '{label}' created.", "success")
         return redirect(url_for("datasets.view", owner_orcid=current_user.orcid_id, slug=slug))
 
-    return render_template("dataset_new.html", backends=triplestore.backend_choices())
+    return render_template("dataset_new.html", visibility_choices=access.choices(), backends=triplestore.backend_choices())
 
 
 @bp.route("/admin/storage")

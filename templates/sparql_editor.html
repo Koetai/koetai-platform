@@ -67,7 +67,7 @@
                   data-owner="{{ ds.orcid_id }}"
                   data-graph="{{ ds.graph_base }}/data"
                   data-endpoint="{{ url_for('datasets.sparql_endpoint', owner_orcid=ds.orcid_id, slug=ds.slug, _external=True) }}">
-            {{ ds.owner_name or ds.orcid_id }} / {{ ds.label }}
+            {{ ds.owner_name or ds.orcid_id }} / {{ ds.label }}{% if ds|visibility != 'public' %} ({{ ds|visibility }}){% endif %}
           </option>
           {% endfor %}
           {% if stores %}</optgroup>{% endif %}

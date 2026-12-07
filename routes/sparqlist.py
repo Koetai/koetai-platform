@@ -4,7 +4,7 @@ import re
 from flask import Blueprint, render_template, request, jsonify, redirect, url_for, flash
 from flask_login import login_required, current_user
 from services.db import get_db
-from services import triplestore
+from services import triplestore, access
 
 bp = Blueprint("sparqlist", __name__, url_prefix="/u")
 
@@ -16,6 +16,16 @@ def _get_dataset(owner_orcid, slug):
         "WHERE u.orcid_id = ? AND d.slug = ?",
         (owner_orcid, slug)
     ).fetchone()
+
+
+def _get_readable_dataset(owner_orcid, slug):
+    """The dataset, if the caller may see it (services/access.py); None otherwise.
+
+    An unreadable dataset answers exactly as a missing one does, so these
+    routes do not confirm that a private or internal dataset exists.
+    """
+    ds = _get_dataset(owner_orcid, slug)
+    return ds if ds and access.can_read(ds) else None
 
 
 def _render_template_query(template: str, params: dict) -> str:
@@ -33,7 +43,7 @@ def _render_template_query(template: str, params: dict) -> str:
 
 @bp.route("/<owner_orcid>/<slug>/sparqlist")
 def list_queries(owner_orcid, slug):
-    ds = _get_dataset(owner_orcid, slug)
+    ds = _get_readable_dataset(owner_orcid, slug)
     if not ds:
         flash("Dataset not found.", "error")
         return redirect(url_for("index"))
@@ -91,7 +101,7 @@ def api_call(owner_orcid, slug, q_slug):
     GET /u/{orcid}/{dataset}/api/{query}?param=value
     Returns SPARQL results as JSON.
     """
-    ds = _get_dataset(owner_orcid, slug)
+    ds = _get_readable_dataset(owner_orcid, slug)
     if not ds:
         return jsonify({"error": "Dataset not found"}), 404
 
@@ -134,7 +144,7 @@ def api_call(owner_orcid, slug, q_slug):
 @bp.route("/<owner_orcid>/<slug>/api/<q_slug>/describe")
 def api_describe(owner_orcid, slug, q_slug):
     """Return API description (OpenAPI-lite) for a SPARQLList query."""
-    ds = _get_dataset(owner_orcid, slug)
+    ds = _get_readable_dataset(owner_orcid, slug)
     if not ds:
         return jsonify({"error": "Dataset not found"}), 404
     db = get_db()

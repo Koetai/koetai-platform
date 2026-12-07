@@ -10,7 +10,7 @@ from flask_login import login_required, current_user
 from routes.sparql import proxy_query
 import config
 from services.db import get_db
-from services import bulk_loader, triplestore, owl_service, job_runner, sparql_http
+from services import bulk_loader, triplestore, owl_service, job_runner, sparql_http, access
 
 
 def _schema_from_file(path: Path):
@@ -62,8 +62,9 @@ def view(owner_orcid=None, slug=None):
     if not ds:
         flash("Dataset not found.", "error")
         return redirect(url_for("dashboard.index"))
-    if not ds["is_public"] and (not current_user.is_authenticated or current_user.id != ds["user_id"]):
-        flash("This dataset is private.", "error")
+    if not access.can_read(ds):
+        flash("This dataset is private." if access.visibility(ds) == access.PRIVATE
+              else "This dataset is visible to signed-in members only.", "error")
         return redirect(url_for("index"))
 
     # The triple count is deliberately NOT computed here. It is a COUNT(*) over
@@ -76,6 +77,7 @@ def view(owner_orcid=None, slug=None):
     git_count    = db.execute("SELECT COUNT(*) FROM github_sources WHERE dataset_id=?", (ds["id"],)).fetchone()[0]
     web_count    = db.execute("SELECT COUNT(*) FROM web_sources WHERE dataset_id=?", (ds["id"],)).fetchone()[0]
     return render_template("dataset.html", ds=ds,
+                           visibility_choices=access.choices(access.visibility(ds)),
                            delete_job=job_runner.latest_delete(ds["id"]),
                            shape_count=shape_count,
                            source_counts={"git": git_count, "web": web_count})
@@ -85,14 +87,13 @@ def view(owner_orcid=None, slug=None):
 def triple_count(owner_orcid, slug):
     """How many triples the dataset holds, for the page to fill in once it has it.
 
-    Same visibility rules as the page itself: a private dataset does not report
-    its size to anyone but its owner.
+    Same visibility rules as the page itself: a dataset does not report its size
+    to anyone who could not open it.
     """
     ds = _get_dataset_or_404(owner_orcid, slug)
     if not ds:
         return jsonify({"error": "Not found"}), 404
-    if not ds["is_public"] and (not current_user.is_authenticated
-                                or current_user.id != ds["user_id"]):
+    if not access.can_read(ds):
         return jsonify({"error": "This dataset is private"}), 403
     if _is_federation(ds):
         return jsonify({"count": None, "federation": True})
@@ -252,6 +253,27 @@ def update_fdp_meta(owner_orcid, slug):
     return redirect(url_for("datasets.view", owner_orcid=owner_orcid, slug=slug))
 
 
+@bp.route("/<owner_orcid>/<slug>/visibility", methods=["POST"])
+@login_required
+def update_visibility(owner_orcid, slug):
+    """Change who may see the dataset. Owner only."""
+    ds = _get_dataset_or_404(owner_orcid, slug)
+    if not ds or ds["user_id"] != current_user.id:
+        flash("Not authorized.", "error")
+        return redirect(url_for("dashboard.index"))
+    choice = request.form.get("visibility", "")
+    if choice not in access.choices(access.visibility(ds)):
+        flash(f"Unknown visibility {choice!r}.", "error")
+        return redirect(url_for("datasets.view", owner_orcid=owner_orcid, slug=slug))
+    is_public, members_only = access.columns_for(choice)
+    db = get_db()
+    db.execute("UPDATE datasets SET is_public=?, members_only=? WHERE id=?",
+               (is_public, members_only, ds["id"]))
+    db.commit()
+    flash(f"Visibility set to {choice}.", "success")
+    return redirect(url_for("datasets.view", owner_orcid=owner_orcid, slug=slug))
+
+
 @bp.route("/<owner_orcid>/<slug>/upload", methods=["POST"])
 @login_required
 def upload(owner_orcid, slug):
@@ -378,10 +400,9 @@ def sparql_endpoint(owner_orcid, slug):
     if not ds:
         return jsonify({"error": "Dataset not found"}), 404
 
-    # Private datasets are owner-only — for the editor as well as the query,
-    # since the editor page itself discloses the dataset's metadata.
-    if not ds["is_public"] and (not current_user.is_authenticated
-                                or current_user.id != ds["user_id"]):
+    # Visibility applies to the editor as well as the query, since the editor
+    # page itself discloses the dataset's metadata.
+    if not access.can_read(ds):
         return jsonify({"error": "This dataset is private"}), 403
 
     # A GET with ?query= is a SPARQL request under the SPARQL 1.1 Protocol, but
@@ -419,9 +440,8 @@ def browse(owner_orcid, slug):
     ds = _get_dataset_or_404(owner_orcid, slug)
     if not ds:
         return jsonify({"error": "Dataset not found"}), 404
-    # Same rule as the endpoint it queries: private datasets are owner-only.
-    if not ds["is_public"] and (not current_user.is_authenticated
-                                or current_user.id != ds["user_id"]):
+    # Same rule as the endpoint it queries.
+    if not access.can_read(ds):
         return jsonify({"error": "This dataset is private"}), 403
 
     tiles = None

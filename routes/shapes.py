@@ -7,7 +7,7 @@ import io
 import config
 import tempfile, shutil
 from services.db import get_db
-from services import triplestore
+from services import triplestore, access
 from services import shexer_service, rudof_service, jena_service, rdfconfig_service, owl_service
 
 bp = Blueprint("shapes", __name__, url_prefix="/u")
@@ -235,7 +235,8 @@ def download(owner_orcid, slug, shape_id, fmt):
         "SELECT d.* FROM datasets d JOIN users u ON u.id = d.user_id "
         "WHERE u.orcid_id = ? AND d.slug = ?", (owner_orcid, slug)
     ).fetchone()
-    if not ds:
+    # Same rule as the dataset itself: a shape describes the data's structure.
+    if not ds or not access.can_read(ds):
         return "Not found", 404
 
     shape = db.execute("SELECT * FROM shapes WHERE id = ? AND dataset_id = ?",
