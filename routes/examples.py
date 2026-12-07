@@ -5,7 +5,7 @@ from flask import (Blueprint, render_template, request, jsonify,
 from flask_login import login_required, current_user
 import config
 from services.db import get_db
-from services import triplestore
+from services import triplestore, access
 
 bp = Blueprint("examples", __name__, url_prefix="/u")
 
@@ -19,9 +19,19 @@ def _get_dataset(owner_orcid, slug):
     ).fetchone()
 
 
+def _get_readable_dataset(owner_orcid, slug):
+    """The dataset, if the caller may see it (services/access.py); None otherwise.
+
+    An unreadable dataset answers exactly as a missing one does, so these
+    routes do not confirm that a private or internal dataset exists.
+    """
+    ds = _get_dataset(owner_orcid, slug)
+    return ds if ds and access.can_read(ds) else None
+
+
 @bp.route("/<owner_orcid>/<slug>/examples")
 def list_examples(owner_orcid, slug):
-    ds = _get_dataset(owner_orcid, slug)
+    ds = _get_readable_dataset(owner_orcid, slug)
     if not ds:
         flash("Dataset not found.", "error")
         return redirect(url_for("index"))
@@ -37,7 +47,7 @@ def list_examples(owner_orcid, slug):
 @bp.route("/<owner_orcid>/<slug>/examples/list")
 def list_examples_json(owner_orcid, slug):
     """JSON list for inline loading in the SPARQL editor."""
-    ds = _get_dataset(owner_orcid, slug)
+    ds = _get_readable_dataset(owner_orcid, slug)
     if not ds:
         return jsonify([])
     examples = get_db().execute(
@@ -81,7 +91,7 @@ def new_example(owner_orcid, slug):
 
 @bp.route("/<owner_orcid>/<slug>/examples/<ex_slug>/run", methods=["POST"])
 def run_example(owner_orcid, slug, ex_slug):
-    ds = _get_dataset(owner_orcid, slug)
+    ds = _get_readable_dataset(owner_orcid, slug)
     if not ds:
         return jsonify({"error": "Dataset not found"}), 404
 

@@ -81,6 +81,7 @@
           <span class="badge bg-{{ 'dark' if ds.platform == 'qlever' else 'warning text-dark' }} fw-normal ms-1">
             {{ ds.platform }}
           </span>
+          {% set _vis = ds|visibility %}{% if _vis == 'internal' %}<span class="badge bg-info text-dark fw-normal" title="Visible to signed-in members only">internal</span>{% elif _vis == 'private' %}<span class="badge bg-secondary fw-normal">private</span>{% endif %}
         </div>
         {% if ds.description %}
         <p class="text-muted small mb-2">{{ ds.description }}</p>

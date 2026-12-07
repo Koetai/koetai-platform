@@ -32,6 +32,11 @@ _ADDED_COLUMNS = {
         ("web_source_file_id", "INTEGER"),
         ("kind", "TEXT NOT NULL DEFAULT 'load'"),
     ],
+    # Internal visibility (services/access.py). Defaults to 0, so every existing
+    # dataset keeps exactly the visibility it had.
+    "datasets": [
+        ("members_only", "INTEGER NOT NULL DEFAULT 0"),
+    ],
 }
 
 

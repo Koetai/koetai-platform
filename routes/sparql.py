@@ -2,7 +2,8 @@
 
 Each dataset's own endpoint (routes/datasets.py) is confined to that dataset's
 graphs. This one is confined to the data graphs of every dataset in a store that
-the caller may see: public ones, plus their own private ones when signed in. A
+the caller may see: public ones, plus internal and their own private ones when
+signed in. A
 bare pattern reads all of them as one default graph, and GRAPH ?g names the
 dataset each triple came from, so querying across datasets keeps provenance.
 
@@ -10,10 +11,9 @@ It is one endpoint per store rather than one for the instance because a query
 runs inside a single store; datasets in different stores cannot be joined by it.
 """
 from flask import Blueprint, request, redirect, url_for, jsonify, Response
-from flask_login import current_user
 
 from services.db import get_db
-from services import triplestore, sparql_http
+from services import triplestore, sparql_http, access
 
 bp = Blueprint("sparql", __name__, url_prefix="/sparql")
 
@@ -21,24 +21,24 @@ bp = Blueprint("sparql", __name__, url_prefix="/sparql")
 def visible_datasets(platform=None):
     """Datasets in the cross-dataset stores that the current caller may query.
 
-    The same rule as a dataset's own endpoint: public to everyone, private to
-    its owner only. Restricted to CROSS_DATASET_BACKENDS, so a store that has not
+    The same rule as a dataset's own endpoint (services/access.py): public to
+    everyone, internal to signed-in members, private to its owner. Restricted to CROSS_DATASET_BACKENDS, so a store that has not
     been checked to honour a multi-graph scope is never offered one.
     """
     platforms = ((platform,) if platform else triplestore.CROSS_DATASET_BACKENDS)
     platforms = [p for p in platforms if p in triplestore.CROSS_DATASET_BACKENDS]
     if not platforms:
         return []
-    user_id = current_user.id if current_user.is_authenticated else None
+    readable, params = access.readable_sql("d")
     marks = ",".join("?" * len(platforms))
     return get_db().execute(
         f"""SELECT d.slug, d.label, d.graph_base, d.platform, d.is_public,
-                   u.orcid_id, u.name AS owner_name
+                   d.members_only, u.orcid_id, u.name AS owner_name
             FROM datasets d JOIN users u ON u.id = d.user_id
             WHERE d.platform IN ({marks})
-              AND (d.is_public = 1 OR d.user_id = ?)
+              AND {readable}
             ORDER BY d.graph_base""",
-        (*platforms, user_id),
+        (*platforms, *params),
     ).fetchall()
 
 

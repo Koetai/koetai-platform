@@ -13,6 +13,7 @@ import json as _json
 import config
 from services.db import init_db, get_db, close_db
 from models import User
+from services import access
 
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
@@ -28,6 +29,13 @@ def from_json_filter(value):
         return _json.loads(value) if value else []
     except Exception:
         return []
+
+@app.template_filter("visibility")
+def visibility_filter(ds):
+    """'public', 'internal' or 'private' — see services/access.py."""
+    return access.visibility(ds)
+
+app.jinja_env.globals["visibility_labels"] = access.LABELS
 
 # ── Flask-Login ───────────────────────────────────────────────────────────────
 login_manager = LoginManager(app)
@@ -116,16 +124,22 @@ def health():
 
 @app.route("/endpoints")
 def endpoints():
-    """Public listing of all public SPARQL endpoints, grouped by owner."""
+    """Listing of the SPARQL endpoints the caller may see, grouped by owner.
+
+    Public ones for everyone; signed in, also internal ones and the caller's own
+    private ones — the same rule as the endpoints themselves.
+    """
     db = get_db()
+    readable, params = access.readable_sql("d")
     rows = db.execute(
-        """SELECT d.id, d.slug, d.label, d.description, d.graph_base,
-                  d.platform, d.created_at,
+        f"""SELECT d.id, d.slug, d.label, d.description, d.graph_base,
+                  d.platform, d.created_at, d.is_public, d.members_only,
                   u.orcid_id, u.name as owner_name
            FROM datasets d
            JOIN users u ON u.id = d.user_id
-           WHERE d.is_public = 1
+           WHERE {readable}
            ORDER BY u.name, u.orcid_id, d.label""",
+        params,
     ).fetchall()
 
     # Group by owner
@@ -144,15 +158,18 @@ def endpoints():
 
 @app.route("/sparql-editor")
 def sparql_editor():
-    """Multi-endpoint SPARQL editor — select any public dataset from a dropdown."""
+    """Multi-endpoint SPARQL editor — select any dataset the caller may see."""
     db = get_db()
+    readable, params = access.readable_sql("d")
     datasets = db.execute(
-        """SELECT d.id, d.slug, d.label, d.graph_base, d.platform,
+        f"""SELECT d.id, d.slug, d.label, d.graph_base, d.platform,
+                  d.is_public, d.members_only,
                   u.orcid_id, u.name as owner_name
            FROM datasets d
            JOIN users u ON u.id = d.user_id
-           WHERE d.is_public = 1
+           WHERE {readable}
            ORDER BY u.name, d.label""",
+        params,
     ).fetchall()
     return render_template("sparql_editor.html", datasets=[dict(d) for d in datasets],
                            stores=store_summaries())

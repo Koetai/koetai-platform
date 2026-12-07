@@ -28,7 +28,7 @@
         </span>
       {{ badge_platform(ds.platform) }}
       {% endif %}
-      {% if not ds.is_public %}<span class="badge bg-secondary">private</span>{% endif %}
+      {% set _vis = ds|visibility %}{% if _vis == 'internal' %}<span class="badge bg-info text-dark" title="Visible to signed-in members only">internal</span>{% elif _vis == 'private' %}<span class="badge bg-secondary">private</span>{% endif %}
     </div>
     {% if ds.platform == 'comunica' %}
     <div class="small text-muted mt-2 mb-0">
@@ -44,6 +44,17 @@
   {% set _deleting = delete_job and delete_job.status in ('queued', 'running') %}
   {% if current_user.is_authenticated and current_user.id == ds.user_id and not _deleting %}
   <div class="col-md-4 text-md-end mt-2">
+    <form method="post" action="{{ url_for('datasets.update_visibility', owner_orcid=ds.orcid_id, slug=ds.slug) }}"
+          class="d-inline-flex gap-1 align-items-center mb-2">
+      <label class="small text-muted" for="visibilitySelect">Visibility</label>
+      <select name="visibility" id="visibilitySelect" class="form-select form-select-sm w-auto"
+              onchange="this.form.submit()">
+        {% for v in visibility_choices %}
+        <option value="{{ v }}" title="{{ visibility_labels[v] }}" {% if v == ds|visibility %}selected{% endif %}>{{ v|capitalize }}</option>
+        {% endfor %}
+      </select>
+      <noscript><button class="btn btn-sm btn-outline-secondary">Save</button></noscript>
+    </form>
     <form method="post" action="{{ url_for('datasets.delete', owner_orcid=ds.orcid_id, slug=ds.slug) }}"
           onsubmit="return confirm('Delete this dataset and all its data?')">
       <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i> Delete dataset</button>

@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS datasets (
                                    'blazegraph','rdf4j','comunica')),
     sources     TEXT,                      -- comunica only: federation sources, one URL per line
     is_public    INTEGER NOT NULL DEFAULT 1,
+    members_only INTEGER NOT NULL DEFAULT 0,  -- not public: 1 = internal (signed-in members), 0 = private (owner)
     fdp_license  TEXT    NOT NULL DEFAULT 'https://creativecommons.org/licenses/by/4.0/',
     fdp_version  TEXT    NOT NULL DEFAULT '1.0',
     fdp_keywords TEXT    NOT NULL DEFAULT '',   -- comma-separated
